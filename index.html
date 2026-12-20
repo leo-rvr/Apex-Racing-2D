@@ -253,11 +253,10 @@ function build(id){
   // Dégagements adaptés au type de site, au lieu d'une bande identique partout.
   // Les rues gardent des accotements étroits; les circuits permanents ont des zones plus larges.
   const street=STREET_TRACKS.has(id),desert=DESERT_TRACKS.has(id),oval=OVAL_TRACKS.has(id),forest=FOREST_TRACKS.has(id);
-  const apronIn=street?1.8:oval?2.5:desert?4.8:forest?3.8:3.2;
-  const apronOut=street?2.8:oval?3.8:desert?7.2:forest?5.4:4.8;
-  seg(apron,i,1,apronIn);seg(apron,i,-1,apronOut);
-  if(!t.wall&&MODERN.has(id)){seg(ro1,i,-s,desert?9:forest?7:6);seg(ro2,i,-s,desert?20:forest?16:13)}
-  if(!t.wall){const gravelBand=street?4.5:oval?7:desert?18:forest?13:11;seg(sand,i,-s,gravelBand);
+  const ep=TRACK_EDGE_PROFILE[id]||{apronIn:3,apronOut:4.5,gravel:11};
+  seg(apron,i,1,ep.apronIn);seg(apron,i,-1,ep.apronOut);
+  if(!t.wall&&MODERN.has(id)){seg(ro1,i,-s,ep.apronOut*1.55);seg(ro2,i,-s,ep.apronOut*2.9)}
+  if(!t.wall){const gravelBand=ep.gravel;seg(sand,i,-s,gravelBand);
    for(let u=0;u<1;u+=1.6/ds){const a=edge(i,-s,21),b=edge(i+1,-s,21),x=a[0]+(b[0]-a[0])*u,y=a[1]+(b[1]-a[1])*u;
     if(clear(x,y)>12)tyres.push([x,y,(tyres.length>>2)%3])}}
  }
@@ -269,8 +268,25 @@ function build(id){
  if(pl){let s=0;for(const q of pl){let b=1e9,bi=0;for(let j=-60;j<=60;j++){const i=W(j),d=(P[i][0]-q[0])**2+(P[i][1]-q[1])**2;if(d<b){b=d;bi=i}}
    s+=Math.sign(-(q[0]-P[bi][0])*Math.sin(ang[bi])+(q[1]-P[bi][1])*Math.cos(ang[bi]))}ps=s>=0?1:-1;pl.forEach((q,i)=>i?pit.lineTo(...q):pit.moveTo(...q))}
  const po=ps*((ps>0?hr[0]:hl[0])+10);
- pit=new Path2D();for(let j=-52;j<=38;j++){const e=Math.min(1,(j+52)/8,(38-j)/8),p=edge(j,ps,-1+10*e);j==-52?pit.moveTo(...p):pit.lineTo(...p)}
- const pbar=new Path2D();for(let j=Math.round(-232/ds);j<=Math.round(162/ds);j++){const p=edge(j,ps,3.2);j==Math.round(-232/ds)?pbar.moveTo(...p):pbar.lineTo(...p)}
+ // COTA : utiliser la polyligne de pitlane dédiée déjà stockée dans TR.cot.
+ // Le tracé générique court reste réservé aux circuits sans relevé de pitlane.
+ pit=new Path2D();
+ const cotaPit=id==='cot'&&Array.isArray(pl)&&pl.length>2;
+ if(cotaPit){
+   for(let i=0;i<pl.length;i++){const q=pl[i];i?pit.lineTo(q[0],q[1]):pit.moveTo(q[0],q[1])}
+ }else{
+   for(let j=-52;j<=38;j++){const e=Math.min(1,(j+52)/8,(38-j)/8),p=edge(j,ps,-1+10*e);j===-52?pit.moveTo(...p):pit.lineTo(...p)}
+ }
+ const pbar=new Path2D();
+ if(cotaPit){
+   // Barrière séparant la voie des stands de la piste : interpolation vers
+   // le point de piste le plus proche, sans déformer le relevé de la pitlane.
+   pl.forEach((q,i)=>{let best=Infinity,near=P[0];for(let j=0;j<N;j+=2){const z=P[j],d=(z[0]-q[0])**2+(z[1]-q[1])**2;if(d<best){best=d;near=z}}
+     const f=.46,x=q[0]+(near[0]-q[0])*f,y=q[1]+(near[1]-q[1])*f;i?pbar.lineTo(x,y):pbar.moveTo(x,y)
+   });
+ }else{
+   for(let j=Math.round(-232/ds);j<=Math.round(162/ds);j++){const p=edge(j,ps,3.2);j===Math.round(-232/ds)?pbar.moveTo(...p):pbar.lineTo(...p)}
+ }
  // panneaux publicitaires le long des lignes droites
  for(let i=6,n=0;i<N;i+=11){if(corner[i]||corner[W(i+4)]||corner[W(i-4)])continue;const s=(n%2)*2-1,p=edge(i,s,3.5);
   if(clear(p[0],p[1],i)>9&&!(s==ps&&(i<40||i>N-50)))signs.push([p[0],p[1],Math.cos(ang[i])<0?ang[i]+Math.PI:ang[i],(n*3+id.length)%BRANDS.length]);n++}
@@ -347,6 +363,75 @@ const SURFACE_FAMILY={
  permanent:{runoff:'#64804c',inner:'#777d82',grass:'#4d783d',gravel:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'}
 };
 const SURFACE=id=>SURFACE_STYLE[id]||SURFACE_FAMILY[STREET_TRACKS.has(id)?'street':DESERT_TRACKS.has(id)?'desert':OVAL_TRACKS.has(id)?'oval':FOREST_TRACKS.has(id)?'forest':'permanent'];
+
+
+// V12 — profils de bord de piste définis circuit par circuit (62 tracés).
+const TRACK_EDGE_PROFILE={
+ mel:{apronIn:2.0,apronOut:4.0,gravel:9,runoff:'#667b4c',inner:'#5d646b',grass:'#527b43',gravelColor:'#b8aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ sha:{apronIn:2.0,apronOut:4.0,gravel:10,runoff:'#7b8187',inner:'#626970',grass:'#66814a',gravelColor:'#b3a68f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ suz:{apronIn:3.0,apronOut:5.5,gravel:13,runoff:'#6d777e',inner:'#626970',grass:'#4d783d',gravelColor:'#b7aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bah:{apronIn:4.8,apronOut:7.2,gravel:18,runoff:'#8e969c',inner:'#737b82',grass:'#7b9851',gravelColor:'#c4a47f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ jed:{apronIn:1.8,apronOut:2.8,gravel:4,runoff:'#7b8087',inner:'#5e646b',grass:'#6f8750',gravelColor:'#b3a68f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ mia:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#3f72a7',inner:'#626a73',grass:'#62834a',gravelColor:'#b2a58e',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ mon:{apronIn:1.5,apronOut:2.2,gravel:3,runoff:'#777b80',inner:'#555b60',grass:'#547544',gravelColor:'#9b9589',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ mco:{apronIn:1.4,apronOut:2.0,gravel:2,runoff:'#777b80',inner:'#555b60',grass:'#526b3e',gravelColor:'#9b9589',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bar:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#4777b8',inner:'#747a80',grass:'#527b3d',gravelColor:'#b9aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ rbr:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#527c43',inner:'#7e858a',grass:'#4d7b3b',gravelColor:'#b5a58b',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ sil:{apronIn:3.5,apronOut:6.0,gravel:15,runoff:'#5b7f4b',inner:'#777e83',grass:'#4d7840',gravelColor:'#b8aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ spa:{apronIn:4.0,apronOut:6.5,gravel:18,runoff:'#5d8b45',inner:'#777d83',grass:'#47783b',gravelColor:'#b7aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ hun:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#477b43',inner:'#777e83',grass:'#4b793b',gravelColor:'#b8aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ zan:{apronIn:3.5,apronOut:5.5,gravel:14,runoff:'#d87925',inner:'#777d82',grass:'#588341',gravelColor:'#c3a77f',kerb:'#e56a24',kerb2:'#f3f0e8'},
+ mza:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#598449',inner:'#777d82',grass:'#4d7a3d',gravelColor:'#b7a88e',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bak:{apronIn:1.5,apronOut:2.4,gravel:3,runoff:'#777b80',inner:'#555b60',grass:'#65794c',gravelColor:'#a99e8d',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ sin:{apronIn:1.5,apronOut:2.4,gravel:3,runoff:'#73777d',inner:'#565b62',grass:'#5d7650',gravelColor:'#a69c88',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ cot:{apronIn:3.5,apronOut:5.5,gravel:14,runoff:'#566083',inner:'#c9b087',grass:'#6f8b42',gravelColor:'#b9a17c',kerb:'#d8352b',kerb2:'#f2f2f0'},
+ mex:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#7b8186',inner:'#656b70',grass:'#4e793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ int:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#63844c',inner:'#777d82',grass:'#4b793b',gravelColor:'#b8aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ veg:{apronIn:1.8,apronOut:3.0,gravel:5,runoff:'#62666d',inner:'#4a5058',grass:'#626d54',gravelColor:'#aaa18f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ qat:{apronIn:4.5,apronOut:7.0,gravel:20,runoff:'#253b66',inner:'#c46a2d',grass:'#2d6a30',gravelColor:'#c4601f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ yas:{apronIn:4.0,apronOut:6.0,gravel:16,runoff:'#3b78c4',inner:'#40444b',grass:'#4f7f2c',gravelColor:'#a89d87',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ lms:{apronIn:3.5,apronOut:6.0,gravel:15,runoff:'#4f7c43',inner:'#777d82',grass:'#4c793d',gravelColor:'#b9aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ day:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#4f7d45',inner:'#777d82',grass:'#4b783c',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ seb:{apronIn:2.5,apronOut:4.0,gravel:9,runoff:'#777d83',inner:'#a79d88',grass:'#638044',gravelColor:'#b7a58a',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ por:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#66834d',inner:'#777d82',grass:'#4d793e',gravelColor:'#b6a88f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ fuj:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#687d53',inner:'#777d82',grass:'#47763b',gravelColor:'#b7a88e',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ imo:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#5c8047',inner:'#777d82',grass:'#4c783b',gravelColor:'#b9aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ mug:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#5c8248',inner:'#777d82',grass:'#4d7a3e',gravelColor:'#b8a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ ric:{apronIn:2.0,apronOut:3.0,gravel:5,runoff:'#2864a6',inner:'#d52b31',grass:'#718b42',gravelColor:'#c1b6a2',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ wgl:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#66834d',inner:'#777d82',grass:'#4d793e',gravelColor:'#b6a88f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ ind:{apronIn:2.5,apronOut:4.0,gravel:8,runoff:'#777d83',inner:'#777d82',grass:'#657b4a',gravelColor:'#b4a58c',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ lag:{apronIn:2.5,apronOut:4.0,gravel:9,runoff:'#777d83',inner:'#777d82',grass:'#657b4a',gravelColor:'#b4a58c',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ ram:{apronIn:3.5,apronOut:5.5,gravel:14,runoff:'#6c8150',inner:'#777d82',grass:'#4d793d',gravelColor:'#b6a88f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ atl:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ lbh:{apronIn:1.5,apronOut:2.3,gravel:3,runoff:'#777d83',inner:'#777d82',grass:'#587b43',gravelColor:'#b5a68d',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ mos:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ vir:{apronIn:3.5,apronOut:5.5,gravel:14,runoff:'#6a824d',inner:'#777d82',grass:'#4b783b',gravelColor:'#b8aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ lim:{apronIn:2.5,apronOut:4.0,gravel:8,runoff:'#64804b',inner:'#777d82',grass:'#4d783d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ sep:{apronIn:3.5,apronOut:5.5,gravel:14,runoff:'#4b79b2',inner:'#626a73',grass:'#4e7a37',gravelColor:'#b4a58c',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ ims:{apronIn:2.0,apronOut:3.5,gravel:6,runoff:'#777d83',inner:'#777d82',grass:'#657b4a',gravelColor:'#b4a58c',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ hoc:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ nor:{apronIn:1.5,apronOut:2.4,gravel:3,runoff:'#777b80',inner:'#555b60',grass:'#526b3e',gravelColor:'#9b9589',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ osc:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bud:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ nur:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#6e8052',inner:'#777d82',grass:'#4c783d',gravelColor:'#b8aa91',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ jer:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bug:{apronIn:2.5,apronOut:4.0,gravel:9,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ ist:{apronIn:3.5,apronOut:5.5,gravel:14,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ soc:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#777d83',inner:'#626970',grass:'#66814a',gravelColor:'#b3a68f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ val:{apronIn:2.0,apronOut:3.0,gravel:5,runoff:'#777d83',inner:'#626970',grass:'#66814a',gravelColor:'#b3a68f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ kor:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bra:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#587a49',inner:'#777d82',grass:'#416b35',gravelColor:'#b4a58c',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ don:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#66834d',inner:'#777d82',grass:'#4d793e',gravelColor:'#b6a88f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ zol:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ dij:{apronIn:3.0,apronOut:4.5,gravel:10,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ kya:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ est:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ mis:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#66804d',inner:'#777d82',grass:'#4d793e',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ bat:{apronIn:2.5,apronOut:4.0,gravel:8,runoff:'#587a49',inner:'#777d82',grass:'#416b35',gravelColor:'#b4a58c',kerb:'#d52b31',kerb2:'#f3f0e8'},
+ sac:{apronIn:3.0,apronOut:5.0,gravel:12,runoff:'#64804b',inner:'#777d82',grass:'#4d793d',gravelColor:'#b7a98f',kerb:'#d52b31',kerb2:'#f3f0e8'},
+};
+// Les palettes sont également explicites pour chaque tracé, sans héritage d'une famille générique.
+Object.keys(TRACK_EDGE_PROFILE).forEach(id=>{const p=TRACK_EDGE_PROFILE[id];SURFACE_STYLE[id]={runoff:p.runoff,inner:p.inner,grass:p.grass,gravel:p.gravelColor,kerb:p.kerb,kerb2:p.kerb2}});
 
 const AREAD={urban:'#8a8070',farm:'#a89868',grass:'#b8a577',scrub:'#a39362',forest:'#6f7a46',pitch:'#6e8a4a',paved:'#6a6b6e',parking:'#74747a',gravel:'sand',water:'#2f6f9e'};
 const AREA={urban:'#7f8177',farm:'#8e8a45',grass:'#6b8a30',scrub:'#55702c',forest:'#35561f',pitch:'#4f8a3a',paved:'#6b6e72',parking:'#777a7e',gravel:'sand',water:'#2f6f9e'};
@@ -752,32 +837,55 @@ function driveAI(c,dt){
  if(c.done)target=Math.min(target,Math.max(0,c.v-1));
  // Stable personal preference, with a small smooth variation rather than frame-to-frame noise.
  const run=c.s-c.s0;
- let desired=(c.pref||0)+Math.sin(time*.17+c.id*1.73)*.22;
+ let desired=(c.pref||0)+Math.sin(time*.17+c.id*1.73)*.16;
  let passUntil=c.passUntil||0;
- if(passUntil>time)desired=c.passLane||desired;
+ if(passUntil>time)desired=c.passLane??desired;
  else {c.passUntil=0;c.passLane=null}
  let yielding=false,blocked=0,nearestAhead=1e9,blocker=null;
  const here=T.line[i]+c.lane;
+ // Repérage des voitures devant, avec leur distance longitudinale et leur couloir.
+ // Le calcul tient compte des deux côtés disponibles et évite de choisir une voie déjà occupée.
+ const traffic=[];
  for(const o of cars){
   if(o===c||o.pit>0||o.pp||o.done&&o.lap<c.lap)continue;
-  const raw=o.prog-c.prog;
-  let dd=((raw%len)+len)%len;
-  if(dd>len/2)continue;
-  if(dd<.1||dd>58)continue;
-  const oi=o.idx??i,oppAbs=o.off2??lateral(o,oi),oppLane=oppAbs-T.line[i];
-  const lateralGap=Math.abs(c.lane-oppLane);
-  if(dd<nearestAhead&&lateralGap<5.4){nearestAhead=dd;blocker=o;blocked=lateralGap}
+  const raw=o.prog-c.prog,dd=((raw%len)+len)%len;
+  if(dd<.1||dd>62||dd>len/2)continue;
+  const oi=o.idx??i,oi2=T.W(oi),oppAbs=o.human?lateral(o,oi2):(o.off2??T.line[oi2]+(o.lane||0));
+  const oppLane=oppAbs-T.line[i],gap=Math.abs(c.lane-oppLane);
+  traffic.push({car:o,dist:dd,lane:oppLane,gap});
+  if(dd<nearestAhead&&gap<6.2){nearestAhead=dd;blocker=o;blocked=gap}
  }
  if(blocker){
-  const oi=blocker.idx??i,oppAbs=blocker.off2??lateral(blocker,oi),oppLane=oppAbs-T.line[i];
-  const low=-T.hl[i]+3.1-T.line[i],high=T.hr[i]-3.1-T.line[i];
-  const leftRoom=oppLane-low, rightRoom=high-oppLane;
-  const side=rightRoom>leftRoom?1:-1;
-  const aggression=c.aggression||.9,pass=clamp(oppLane+side*(K.kind==='bike'?2.1:2.7+aggression*.8),low,high);
-  if(nearestAhead<28+aggression*12&&Math.abs(c.lane-oppLane)<6.5){
-   desired=pass;c.passLane=pass;c.passUntil=time+clamp((38-nearestAhead)*.055,.45,1.8);
-   yielding=nearestAhead<7.5;
-   if(yielding)target=Math.min(target,Math.max(blocker.v*.94,c.v-5));
+  const aggression=c.aggression||.9;
+  const low=-T.hl[i]+3.2-T.line[i],high=T.hr[i]-3.2-T.line[i];
+  const desiredPassGap=K.kind==='bike'?3.2:4.7;
+  const candidates=[-1,1].map(side=>{
+   const lane=clamp((blocker.lane||0)+side*desiredPassGap,low,high);
+   let score=Math.abs(lane-c.lane)*.08,clear=true,nearestRear=1e9,nearestFront=1e9;
+   for(const o of cars){
+    if(o===c||o===blocker||o.pit>0||o.pp)continue;
+    const delta=((o.prog-c.prog+len/2)%len+len)%len-len/2;
+    if(Math.abs(delta)>24)continue;
+    const oi2=T.W(o.idx??i),abs=o.human?lateral(o,oi2):(o.off2??T.line[oi2]+(o.lane||0));
+    const otherLane=abs-T.line[i],lateralSep=Math.abs(otherLane-lane);
+    if(lateralSep<(K.kind==='bike'?2.4:3.8)){
+     if(delta>0&&delta<nearestFront)nearestFront=delta;
+     if(delta<0&&-delta<nearestRear&&o.v>c.v*.82)nearestRear=-delta;
+    }
+   }
+   if(nearestFront<24){score+=((24-nearestFront)/24)*8;clear=false}
+   if(nearestRear<10){score+=((10-nearestRear)/10)*7;clear=false}
+   if(lane<=low+.15||lane>=high-.15)score+=1.2;
+   return{lane,score,clear,side};
+  }).sort((a,b)=>a.score-b.score);
+  const choice=candidates[0];
+  const closing=c.v>blocker.v+1.2;
+  if(nearestAhead<43+aggression*9&&Math.abs(c.lane-blocker.lane)<7.2&&closing&&choice.clear){
+   desired=choice.lane;c.passLane=choice.lane;
+   c.passUntil=time+clamp((46-nearestAhead)*.045,.65,2.1);
+  }else if(nearestAhead<9){
+   yielding=true;target=Math.min(target,Math.max(blocker.v*.96,c.v-7));
+   desired=clamp(c.lane+(c.lane<=blocker.lane?-0.35:0.35),low,high);
   }
  }
  // Defend against a car closing from behind: move once, gently, without weaving.
@@ -787,15 +895,16 @@ function driveAI(c,dt){
   let dd=((c.prog-o.prog)%len+len)%len;
   if(dd>0&&dd<bestBehind&&Math.abs((o.off2??0)-here)<3.8){bestBehind=dd;behind=o}
  }
- if(behind&&bestBehind<9&&c.v>behind.v*.92&&(c.passUntil||0)<=time){
+ if(behind&&bestBehind<8&&c.v>behind.v*.96&&(c.passUntil||0)<=time){
   const low=-T.hl[i]+3.1-T.line[i],high=T.hr[i]-3.1-T.line[i];
-  desired=clamp(c.lane+(c.lane>=0?-1.25:1.25),low,high);
+  desired=clamp(c.lane+(c.lane>=0?-0.9:0.9),low,high);
  }
  const low=-T.hl[i]+2.8-T.line[i],high=T.hr[i]-2.8-T.line[i];
  desired=clamp(desired,low,high);
  // Smooth steering across the width of the track.
- const rate=blocker&&nearestAhead<20?2.25:1.35;
- c.lane+=(desired-c.lane)*Math.min(1,rate*dt);
+ const rate=blocker&&nearestAhead<20?1.75:1.05;
+ const laneStep=Math.min(1,rate*dt)*(c.v>55?.82:1);
+ c.lane+=(desired-c.lane)*laneStep;
  // Progressive throttle and braking; no instantaneous speed jumps.
  const accel=power(K,c.v)*(.94+.06*skill)*(1-.18*wet);
  if(c.v<target)c.v=Math.min(target,c.v+accel*dt);
@@ -921,7 +1030,7 @@ function drivers(){
 }
 function circuits(){
  const S=SERIES[sel.ser],rest=Object.keys(TR).filter(k=>!S.cal.includes(k)).sort((a,b)=>TR[a].n.localeCompare(TR[b].n));
- const cards=l=>'<div class="grid">'+l.map(k=>'<button class="card" data-v="'+k+'" data-name="'+esc((TR[k].n+' '+(TRACK_COUNTRY[k]||'')+' '+k).toLowerCase())+'"><b>'+flag(k)+' '+TR[k].n+'</b><small>'+TR[k].km.toFixed(3)+' km'+(DEC[k]?' · décor réel':'')+(NIGHT.has(k)?' · nuit':'')+'</small><canvas width="260" height="112" data-t="'+k+'"></canvas></button>').join('')+'</div>';
+ const cards=l=>'<div class="grid">'+l.map(k=>'<button class="card" data-v="'+k+'" data-name="'+esc((TR[k].n+' '+(TRACK_COUNTRY[k]||'')+' '+k).toLowerCase())+'"><b>'+flag(k)+' '+TR[k].n+'</b><small>'+TR[k].km.toFixed(3)+' km · profil piste dédié'+(DEC[k]?' · décor cartographié':'')+(NIGHT.has(k)?' · nuit':'')+'</small><canvas width="260" height="112" data-t="'+k+'"></canvas></button>').join('')+'</div>';
  screen('Circuit',()=>{pickP=0;drivers()},'<input id="trackSearch" type="search" placeholder="Rechercher un circuit ou un pays…" autocomplete="off"><h2>Calendrier '+S.n+'</h2>'+cards(S.cal)+'<h2>Autres circuits</h2>'+cards(rest));
  document.querySelectorAll('canvas[data-t]').forEach(c=>outline(c.getContext('2d'),TR[c.dataset.t],6,6,248,100,4));
  $('trackSearch').oninput=()=>{const q=$('trackSearch').value.trim().toLocaleLowerCase();document.querySelectorAll('.card[data-name]').forEach(b=>b.style.display=b.dataset.name.includes(q)?'':'none')};
@@ -1031,7 +1140,7 @@ function world(c,R){
    // Subtle surface grain keeps large terrain polygons from looking like flat blocks.
    if(texture&&o.key!='water'){g.save();g.globalAlpha=o.key=='gravel'?.18:.12;g.fillStyle=pat(o.key=='gravel'?'sand':texture);g.fill(o.p);g.restore()}
   }
-  if(PAINT.has(T.id)){stroke(26,'#22335c',T.pB);stroke(14,'#c4601f',T.pO);stroke(15,'#2d6a30',T.pG);stroke(6.4,pat('qpat'),T.pW);stroke(3.4,pat('qkerb'),T.pK)}else if(MODERN.has(T.id)){const ss=SURFACE(T.id);g.lineJoin='round';g.lineCap='round';stroke(13,ss.runoff,T.ro2);stroke(10,ss.inner,T.ro1);g.lineCap='butt';
+  if(PAINT.has(T.id)){stroke(26,'#22335c',T.pB);stroke(14,'#c4601f',T.pO);stroke(15,'#2d6a30',T.pG);stroke(6.4,pat('qpat'),T.pW);stroke(3.4,pat('qkerb'),T.pK)}else if(MODERN.has(T.id)){const ss=SURFACE(T.id),ep=TRACK_EDGE_PROFILE[T.id]||{apronOut:4.5};g.lineJoin='round';g.lineCap='round';stroke(ep.apronOut*2.9,ss.runoff,T.ro2);stroke(ep.apronOut*1.55,ss.inner,T.ro1);g.lineCap='butt';
    if(T.id=='cot'){
     g.lineCap='round';stroke(22,'#c9b087',T.cTo);stroke(10,'#c9b087',T.cTi);stroke(8,'#bfa87f',T.cTs);
     stroke(14,'#566083',T.cS1);stroke(10,'#d8352b',T.cS2);stroke(6.5,'#f0f0ee',T.cS3);stroke(5,'#8a93ad',T.cS4);g.lineCap='butt';
@@ -1055,7 +1164,7 @@ function world(c,R){
  else{const ss=SURFACE(T.id);g.lineCap='round';
   stroke(T.w+34,'#25282b');stroke(T.w+30,'#aeb1ad');
   stroke(29,pat('grass'),T.apron);stroke(24,ss.grass,T.apron);
-  stroke(STREET_TRACKS.has(T.id)?11:OVAL_TRACKS.has(T.id)?15:DESERT_TRACKS.has(T.id)?29:FOREST_TRACKS.has(T.id)?23:19,ss.gravel=='sand'?pat('sand'):ss.gravel,T.sand);
+  stroke((TRACK_EDGE_PROFILE[T.id]?.gravel||11)*1.6,ss.gravel=='sand'?pat('sand'):ss.gravel,T.sand);
   stroke(1.2,'#d7d9d4',T.apron);g.lineCap='butt'}
  const road=pat(wet>.5?'wet':DARK.has(T.id)?'roadD':'road');
  stroke(10.4,'#e9e9e4',T.pit);stroke(9,road,T.pit)
